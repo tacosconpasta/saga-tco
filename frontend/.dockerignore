@@ -1,0 +1,10 @@
+.dockerignore
+Dockerfile
+.env
+.env.*
+node_modules
+dist
+*.md
+.vscode
+.idea
+.DS_Store

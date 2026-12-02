@@ -1,0 +1,106 @@
+# Orquestación de PRODUCCIÓN.
+#
+# Deliberadamente NO se llama compose.override.yaml ni compose.yaml: docker compose
+# solo carga por su cuenta esos dos nombres, así que este archivo es invisible para
+# los `docker compose up` y `docker compose down` del día a día. Para levantarlo hay
+# que nombrarlo:
+#
+#   docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
+#   docker compose -f compose.prod.yaml down
+#
+# El `name` de abajo le da un proyecto propio. Sin él, ambos archivos compartirían el
+# nombre del directorio y un `down` de producción se llevaría por delante los
+# contenedores de desarrollo.
+name: saga-prod
+
+services:
+  # Base de datos. Solo alcanzable desde la red interna de compose: no publica puerto.
+  saga-db:
+    image: postgres:17-alpine
+
+    env_file:
+      - .env.prod
+
+    volumes:
+      - saga-db-data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+    restart: always
+
+
+  # Servicio API. Solo alcanzable desde la red interna de compose.
+  saga-api:
+    image: saga-api
+    build:
+      context: ./backend
+      dockerfile: SagaAPI/Dockerfile
+
+    # expose, no ports: el puerto queda en la red de compose y no se publica en el
+    # host. En desarrollo `ports` lo publica, o sea que la API es alcanzable
+    # saltándose el proxy. Aquí no.
+    #
+    # De esto depende que UseForwardedHeaders pueda confiar en X-Forwarded-Proto:
+    # si el puerto estuviera publicado, cualquiera podría mandar esa cabecera a mano.
+    expose:
+      - "8080"
+
+    env_file:
+      - .env.prod
+
+    environment:
+      # Explícito y no heredado de .env.prod: apaga Swagger y los detalles de error
+      # del JWT, y enciende HSTS. Si el archivo se olvida de ponerlo, esto lo cubre.
+      ASPNETCORE_ENVIRONMENT: Production
+
+    depends_on:
+      saga-db:
+        condition: service_healthy
+
+    restart: always
+
+
+  # Servidor web y proxy inverso. Termina TLS, sirve la aplicación React y es lo
+  # único que se publica hacia afuera.
+  saga-web:
+    image: saga-web
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    ports:
+      - "80:80"
+      - "443:443"
+
+    volumes:
+      # Plantilla, no configuración final: el entrypoint la pasa por envsubst y deja
+      # el resultado en /etc/nginx/conf.d/. Por eso NO se monta sobre nginx.conf.
+      - ./nginx/nginx.prod.conf.template:/etc/nginx/templates/default.conf.template:ro
+      # Certificados reales del host, obligatorio y sin valor por defecto: sin la
+      # variable, compose se niega a arrancar en lugar de servir TLS con un
+      # certificado que no corresponde. La ruta vive fuera del repositorio, del
+      # estilo /etc/letsencrypt/live/<dominio>.
+      - ${CERTS_PATH:?define CERTS_PATH con la ruta de los certificados TLS del host}:/etc/nginx/certs:ro
+
+    environment:
+      # El dominio que atiende la aplicación.
+      APP_DOMAIN: ${APP_DOMAIN:?define APP_DOMAIN con el dominio de la aplicación}
+      # Restringe envsubst a APP_DOMAIN, para que una variable del entorno que se
+      # llame como una de NGINX ($host, $request_uri) no pueda corromper la
+      # plantilla. El $$ es el escape de compose para un $ literal.
+      NGINX_ENVSUBST_FILTER: "^APP_DOMAIN$$"
+
+    # A nginx no se le pasa .env.prod a propósito: no necesita la cadena de conexión
+    # ni JWT_SECRET, y dárselos los pondría en un contenedor de más.
+
+    depends_on:
+      - saga-api
+
+    restart: always
+
+volumes:
+  saga-db-data:

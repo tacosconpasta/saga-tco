@@ -12,6 +12,20 @@ dist
 dist-ssr
 *.local
 
+# Variables de entorno: solo se versiona el ejemplo
+.env
+.env.*
+!.env.example
+
+# Certificados TLS
+nginx/certs/
+
+# .NET
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

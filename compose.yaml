@@ -1,0 +1,84 @@
+# Orquestación de DESARROLLO. Es la que carga `docker compose up` sin argumentos.
+# La de producción está en compose.prod.yaml y hay que nombrarla a mano, para que no
+# se cruce con este flujo.
+services:
+  # Base de datos PostgreSQL local. Los datos viven en el volumen saga-db-data y
+  # sobreviven a `docker compose down`; `docker compose down -v` los borra.
+  saga-db:
+    image: postgres:17-alpine
+
+    # POSTGRES_DB, POSTGRES_USER y POSTGRES_PASSWORD
+    env_file:
+      - .env.dev
+
+    volumes:
+      - saga-db-data:/var/lib/postgresql/data
+
+    # Publicado en el 5433 del host para inspeccionar la base con psql o un cliente
+    # gráfico. El 5433 evita chocar con un PostgreSQL instalado en la máquina.
+    ports:
+      - "5433:5432"
+
+    # La API espera a que la base acepte conexiones antes de arrancar
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+    restart: always
+
+
+  # Servicio API. Al arrancar aplica las migraciones de backend/sql y, con
+  # DATOS_DEMO=true, siembra los datos de demostración en una base vacía.
+  saga-api:
+    image: saga-api
+    build:
+      context: ./backend
+      dockerfile: SagaAPI/Dockerfile
+
+    # Publicado en el 5054 del host: es a donde apunta el proxy de `npm run dev`, y
+    # donde se abre Swagger (http://localhost:5054/swagger).
+    ports:
+      - "5054:8080"
+
+    # Solo .env.dev, y obligatorio: que falte el archivo y falle es mejor que arrancar
+    # contra la base equivocada.
+    env_file:
+      - .env.dev
+
+    depends_on:
+      saga-db:
+        condition: service_healthy
+
+    restart: always
+
+    # Docker watch (para desarrollo)
+    develop:
+      watch:
+        - action: rebuild
+          path: ./backend
+
+
+  # Servidor web. Sirve la aplicación React ya compilada y reenvía /api a saga-api,
+  # de modo que el navegador habla con un solo origen: http://localhost:8080
+  saga-web:
+    image: saga-web
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    ports:
+      - "8080:80"
+
+    volumes:
+      - ./nginx/nginx.dev.conf:/etc/nginx/nginx.conf:ro
+
+    # Dependencia (Iniciar luego de saga-api)
+    depends_on:
+      - saga-api
+
+    restart: always
+
+volumes:
+  saga-db-data:

@@ -16,7 +16,7 @@ Paleta derivada de tierra, sol, selva y textiles ancestrales, evitando clichés 
 - **Cremas hueso (`bone`)** como fondos (nunca blanco puro) + **grano sutil** (`saga-grain`) para calidez.
 - **Tinta cálida (`ink`)** para tipografía.
 
-Tokens definidos como CSS variables vía `@theme` de Tailwind v4 (`src/index.css`), expuestos como utilidades (`bg-clay-500`, `text-ink-600`, etc.).
+Tokens definidos como CSS variables vía `@theme` de Tailwind v4 (`frontend/src/index.css`), expuestos como utilidades (`bg-clay-500`, `text-ink-600`, etc.).
 
 ### Tipografía
 
@@ -26,7 +26,7 @@ Contraste editorial: **Fraunces** (serif moderna, con personalidad) para título
 
 - Bordes redondeados generosos (cards 16px, inputs 10px), sombras suaves de baja opacidad (`shadow-soft` / `shadow-lift`), nunca duras.
 - **Portadas generativas** (`Cover` + `coverGradient`): en lugar de imágenes externas (que se rompen y dan ruido), cada entidad obtiene un gradiente cálido determinista a partir de su `id`, con un emoji representativo. Esto mantiene coherencia visual y cero dependencias de red.
-- Estados vacíos ilustrados con tono cálido, skeleton loaders durante la carga desde IndexedDB y toasts (`sonner`) para confirmaciones.
+- Estados vacíos ilustrados con tono cálido, skeleton loaders durante la carga desde la API y toasts (`sonner`) para confirmaciones.
 
 ### Movimiento (con propósito)
 
