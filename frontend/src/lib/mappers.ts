@@ -3,6 +3,7 @@ import type {
   ActivityCategory,
   ActivityStatus,
   AppNotification,
+  CardBrand,
   Community,
   MembershipStatus,
   Message,
@@ -143,9 +144,14 @@ export interface ApiPago {
   id: string
   reservaId: string
   monto: number
+  moneda: string
   metodo: string
   estado: PaymentStatus
   tipo: PaymentType
+  transaccionId: string
+  codigoAutorizacion: string
+  marcaTarjeta: CardBrand
+  ultimos4: string
   createdAt: string
 }
 
@@ -284,9 +290,14 @@ export const toPayment = (p: ApiPago): Payment => ({
   id: p.id,
   reservationId: p.reservaId,
   amount: p.monto,
+  currency: p.moneda,
   method: p.metodo,
   status: p.estado,
   type: p.tipo,
+  transactionId: p.transaccionId,
+  authorizationCode: p.codigoAutorizacion,
+  cardBrand: p.marcaTarjeta,
+  last4: p.ultimos4,
   createdAt: p.createdAt,
 })
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Npgsql;
+using SagaAPI.Libraries.Pagos;
 
 namespace SagaAPI.Libraries.BasesDeDatos;
 
@@ -9,13 +10,14 @@ namespace SagaAPI.Libraries.BasesDeDatos;
 ///
 /// Es dueña de todo lo que se cobra. El total y el cargo se calculan aquí, con el
 /// precio del paquete y la política de la comunidad leídos en la misma transacción;
-/// el cliente nunca envía un monto.
+/// el cliente nunca envía un monto. El cobro lo decide la pasarela de pagos, y de la
+/// tarjeta solo se guarda lo que ella devuelve.
 ///
 /// Una reserva la ven dos personas: el turista que la hizo y el administrador de su
 /// comunidad. El fragmento PuedeVer aplica esa regla en cada lectura, de modo que una
 /// reserva ajena se comporta igual que una que no existe.
 /// </summary>
-public class BaseDatosReservas(NpgsqlDataSource pool) : BaseDatos(pool)
+public class BaseDatosReservas(NpgsqlDataSource pool, PasarelaSimulada pasarela) : BaseDatos(pool)
 {
     private const string ColumnasReserva = @"
         r.id, r.turista_id, r.paquete_id, r.comunidad_id, r.fecha, r.personas, r.estado,
@@ -76,7 +78,9 @@ public class BaseDatosReservas(NpgsqlDataSource pool) : BaseDatos(pool)
     public async Task<Pago?> ObtenerPagoAsync(Guid reservaId, Guid usuarioId)
     {
         await using var cmd = _pool.CreateCommand($@"
-            SELECT pg.id, pg.reserva_id, pg.monto, pg.metodo, pg.estado, pg.tipo, pg.created_at
+            SELECT pg.id, pg.reserva_id, pg.monto, pg.moneda, pg.metodo, pg.estado, pg.tipo,
+                   pg.transaccion_id, pg.codigo_autorizacion, pg.marca_tarjeta, pg.ultimos_4,
+                   pg.created_at
             FROM   pagos pg
             JOIN   reservas r ON r.id = pg.reserva_id
             WHERE  pg.reserva_id = @reserva_id AND {PuedeVer}");
@@ -88,13 +92,18 @@ public class BaseDatosReservas(NpgsqlDataSource pool) : BaseDatos(pool)
 
         return new Pago
         {
-            Id        = reader.Id("id"),
-            ReservaId = reader.Id("reserva_id"),
-            Monto     = reader.Numero("monto"),
-            Metodo    = reader.Texto("metodo"),
-            Estado    = reader.Enum<EstadoPago>("estado"),
-            Tipo      = reader.Enum<TipoPago>("tipo"),
-            CreatedAt = reader.Momento("created_at"),
+            Id                 = reader.Id("id"),
+            ReservaId          = reader.Id("reserva_id"),
+            Monto              = reader.Numero("monto"),
+            Moneda             = reader.Texto("moneda"),
+            Metodo             = reader.Texto("metodo"),
+            Estado             = reader.Enum<EstadoPago>("estado"),
+            Tipo               = reader.Enum<TipoPago>("tipo"),
+            TransaccionId      = reader.Texto("transaccion_id"),
+            CodigoAutorizacion = reader.Texto("codigo_autorizacion"),
+            MarcaTarjeta       = reader.Enum<MarcaTarjeta>("marca_tarjeta"),
+            Ultimos4           = reader.Texto("ultimos_4"),
+            CreatedAt          = reader.Momento("created_at"),
         };
     }
 
@@ -191,7 +200,9 @@ public class BaseDatosReservas(NpgsqlDataSource pool) : BaseDatos(pool)
     // -------------------------------------------------------------------------
 
     /// <summary>
-    /// Crea una reserva confirmada con su pago y avisa al turista y al administrador.
+    /// Cobra el cargo en la pasarela de pagos y, si lo aprueba, crea la reserva
+    /// confirmada con su pago y avisa al turista y al administrador. Un cobro
+    /// rechazado no deja reserva ni pago.
     ///
     /// La transacción bloquea la fila del paquete (FOR UPDATE), de modo que dos
     /// reservas simultáneas del mismo paquete se aplican una después de la otra y la
@@ -200,10 +211,11 @@ public class BaseDatosReservas(NpgsqlDataSource pool) : BaseDatos(pool)
     /// <param name="turista">Turista autenticado.</param>
     /// <param name="request">Datos ya validados por el controlador.</param>
     /// <returns>
-    /// El desenlace; la reserva si fue exitoso; y, cuando el desenlace es SinCupo, las
-    /// personas que todavía caben en esa fecha.
+    /// El desenlace; la reserva si fue exitoso; cuando el desenlace es SinCupo, las
+    /// personas que todavía caben en esa fecha; y, cuando es PagoRechazado, el motivo
+    /// que dio la pasarela.
     /// </returns>
-    public async Task<(ResultadoReserva estado, Reserva? reserva, int disponible)> CrearAsync(
+    public async Task<(ResultadoReserva estado, Reserva? reserva, int disponible, string? motivoRechazo)> CrearAsync(
         Usuario turista, CrearReservaRequest request)
     {
         var paqueteId = request.PaqueteId!.Value;
@@ -230,7 +242,7 @@ public class BaseDatosReservas(NpgsqlDataSource pool) : BaseDatos(pool)
             cmd.Parameters.AddWithValue("id", paqueteId);
 
             await using var reader = await cmd.ExecuteReaderAsync();
-            if (!await reader.ReadAsync()) return (ResultadoReserva.PaqueteNoEncontrado, null, 0);
+            if (!await reader.ReadAsync()) return (ResultadoReserva.PaqueteNoEncontrado, null, 0, null);
 
             comunidadId     = reader.Id("comunidad_id");
             adminId         = reader.Id("admin_id");
@@ -255,20 +267,26 @@ public class BaseDatosReservas(NpgsqlDataSource pool) : BaseDatos(pool)
             await using var reader = await cmd.ExecuteReaderAsync();
             await reader.ReadAsync();
 
-            if (!reader.Booleano("ofrecida")) return (ResultadoReserva.FechaNoDisponible, null, 0);
+            if (!reader.Booleano("ofrecida")) return (ResultadoReserva.FechaNoDisponible, null, 0, null);
             reservado = reader.Entero("reservado");
         }
 
         int disponible = Math.Max(0, cupo - reservado);
-        if (request.Personas > disponible) return (ResultadoReserva.SinCupo, null, disponible);
+        if (request.Personas > disponible) return (ResultadoReserva.SinCupo, null, disponible, null);
 
         if (tipoPago == TipoPago.Anticipado && politica != PoliticaPago.Anticipado)
-            return (ResultadoReserva.ModalidadNoPermitida, null, 0);
+            return (ResultadoReserva.ModalidadNoPermitida, null, 0, null);
 
         decimal total = precio * request.Personas;
         decimal cargo = tipoPago == TipoPago.Anticipado
             ? Math.Round(total * porcentajeAbono / 100m, 2, MidpointRounding.AwayFromZero)
             : total;
+
+        // El cobro ocurre con el cupo ya verificado y antes de escribir: un rechazo
+        // sale de aquí sin dejar nada. La pasarela responde dentro del proceso, así
+        // que el bloqueo del paquete no espera a ningún servicio externo.
+        var cobro = pasarela.Cobrar(cargo, request.Tarjeta!);
+        if (!cobro.Aprobado) return (ResultadoReserva.PagoRechazado, null, 0, cobro.MotivoRechazo);
 
         Reserva reserva;
         await using (var cmd = new NpgsqlCommand($@"
@@ -294,13 +312,22 @@ public class BaseDatosReservas(NpgsqlDataSource pool) : BaseDatos(pool)
         }
 
         await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO pagos (reserva_id, monto, metodo, estado, tipo)
-            VALUES (@reserva_id, @monto, @metodo, 'completado', @tipo)", conexion, tx))
+            INSERT INTO pagos
+                (reserva_id, monto, moneda, metodo, estado, tipo,
+                 transaccion_id, codigo_autorizacion, marca_tarjeta, ultimos_4)
+            VALUES
+                (@reserva_id, @monto, @moneda, @metodo, 'completado', @tipo,
+                 @transaccion_id, @codigo_autorizacion, @marca_tarjeta, @ultimos_4)", conexion, tx))
         {
-            cmd.Parameters.AddWithValue("reserva_id", reserva.Id);
-            cmd.Parameters.AddWithValue("monto",      cargo);
-            cmd.Parameters.AddWithValue("metodo",     request.Metodo.Trim());
-            cmd.Parameters.AddWithValue("tipo",       NombresEnum.ADb(tipoPago));
+            cmd.Parameters.AddWithValue("reserva_id",          reserva.Id);
+            cmd.Parameters.AddWithValue("monto",               cargo);
+            cmd.Parameters.AddWithValue("moneda",              cobro.Moneda);
+            cmd.Parameters.AddWithValue("metodo",              $"Tarjeta •••• {cobro.Ultimos4}");
+            cmd.Parameters.AddWithValue("tipo",                NombresEnum.ADb(tipoPago));
+            cmd.Parameters.AddWithValue("transaccion_id",      cobro.TransaccionId);
+            cmd.Parameters.AddWithValue("codigo_autorizacion", cobro.CodigoAutorizacion);
+            cmd.Parameters.AddWithValue("marca_tarjeta",       NombresEnum.ADb(cobro.Marca));
+            cmd.Parameters.AddWithValue("ultimos_4",           cobro.Ultimos4);
             await cmd.ExecuteNonQueryAsync();
         }
 
@@ -315,7 +342,7 @@ public class BaseDatosReservas(NpgsqlDataSource pool) : BaseDatos(pool)
             "reservaId", reserva.Id);
 
         await tx.CommitAsync();
-        return (ResultadoReserva.Exitosa, reserva, 0);
+        return (ResultadoReserva.Exitosa, reserva, 0, null);
     }
 
 

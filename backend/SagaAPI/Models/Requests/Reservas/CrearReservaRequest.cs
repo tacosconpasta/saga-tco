@@ -32,8 +32,7 @@ public class CrearReservaRequest
     [Required(ErrorMessage = "La modalidad de pago es requerida.")]
     public TipoPago? TipoPago { get; set; }
 
-    /// <summary>Descripción del medio de pago simulado, como "Tarjeta •••• 4242".</summary>
-    [Required(ErrorMessage = "El método de pago es requerido.")]
-    [MaxLength(40, ErrorMessage = "El método de pago no puede tener más de 40 caracteres.")]
-    public string Metodo { get; set; } = string.Empty;
+    /// <summary>Tarjeta a la que la pasarela de pagos cobra el cargo.</summary>
+    [Required(ErrorMessage = "Los datos de la tarjeta son requeridos.")]
+    public DatosTarjetaRequest? Tarjeta { get; set; }
 }

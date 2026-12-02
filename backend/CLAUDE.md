@@ -37,6 +37,7 @@ The differences are listed under "Differences from LikidationAPI".
   - [SagaAPI/Libraries/BasesDeDatos] — data access, one class per module, all on
     `BaseDatos`. `Migrador` applies the schema at startup.
   - [SagaAPI/Libraries/Autenticacion] — `EmisorTokens`, which signs the session JWT.
+  - [SagaAPI/Libraries/Pagos] — `PasarelaSimulada`, the simulated payment gateway.
 - [sql/migraciones] — numbered schema migrations. [sql/seeds] — demo data.
 - Outside this folder: `compose.yaml`, `compose.prod.yaml`, `nginx/` and `.env.example`
   at the repository root, and `frontend/Dockerfile` (web image).
@@ -58,7 +59,7 @@ the reference; every column constraint is commented there.
 | `paquetes_actividades` | Activities of a package, ordered | Cascades from both sides |
 | `paquetes_fechas` | Dates a package is offered | |
 | `reservas` | Reservations | `ON DELETE RESTRICT` towards user, package and community |
-| `pagos` | One simulated payment per reservation | |
+| `pagos` | One payment per reservation, with what the gateway returned | `transaccion_id`, `codigo_autorizacion`, `marca_tarjeta`, `ultimos_4`, `moneda`. No column holds the card number, holder, expiry or CVC |
 | `reembolsos` | Refund issued by a cancellation | |
 | `mensajes` | Reservation thread, tourist ↔ admin | |
 | `notificaciones` | Per-user notifications | `datos` (jsonb) points at the object: `reservaId`, `actividadId`, `comunidadId` |
@@ -124,7 +125,7 @@ route at `http://localhost:5054/swagger` in Development.
 | `PUT /actividades/{id}/resolucion` | admin | Approve or reject |
 | `GET /paquetes`, `GET /paquetes/{id}`, `GET /paquetes/{id}/disponibilidad?fecha=` | anyone | By id also returns withdrawn packages (`activo: false`) |
 | `POST /paquetes`, `PUT`/`DELETE /paquetes/{id}` | admin | `DELETE` withdraws, it does not delete |
-| `GET /reservas/mias`, `POST /reservas` | turista | `POST` creates reservation + payment; 409 without quota |
+| `GET /reservas/mias`, `POST /reservas` | turista | `POST` charges the card in the gateway and creates reservation + payment; 409 without quota, 402 when the gateway declines |
 | `GET /reservas/agenda` | admin, proveedor | Calendar of confirmed reservations |
 | `GET /reservas/{id}`, `/pago`, `/reembolso`, `/mensajes`, `POST /reservas/{id}/mensajes` | its tourist or its admin | 404 for anyone else |
 | `POST /reservas/{id}/cancelacion` | admin | Cancels, refunds and notifies; 409 unless `confirmada` |
@@ -135,6 +136,14 @@ Rules that are easy to break:
 - **Money is computed on the server.** `POST /reservas` carries no amount: the total is
   the package price × people, and the charge is the community's `porcentaje_abono` when
   the tourist chose `anticipado`. Both are read in the same transaction that writes them.
+- **The gateway decides the charge, and only its answer is stored.** `POST /reservas`
+  carries the card (`tarjeta`: `numero`, `titular`, `vencimiento` as `MM/AA`, `cvc`).
+  `PasarelaSimulada.Cobrar` approves any well-formed card, and declines an expired one and
+  the test card `4000 0000 0000 0002` (insufficient funds). It runs inside the
+  transaction, after the quota check and before any write, so a declined charge leaves
+  no reservation and no payment and answers 402 with the reason. It adds no delay: the
+  response time of `POST /reservas` is the real processing time. The card never reaches
+  a table or a log; `pagos.metodo` (`Tarjeta •••• 4242`) is built by the server.
 - **Quota is checked under a lock.** `BaseDatosReservas.CrearAsync` takes `FOR UPDATE`
   on the package row, so two simultaneous reservations are applied one after the other.
   Availability counts only `confirmada` reservations, which is why cancelling frees quota

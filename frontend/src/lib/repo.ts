@@ -205,6 +205,14 @@ export async function deletePackage(packageId: string): Promise<void> {
 }
 
 // ---- Reservas + pago -----------------------------------------
+export interface CardInput {
+  number: string
+  holder: string
+  /** Mes y año, como "12/28". */
+  expiry: string
+  cvc: string
+}
+
 export interface ReservationInput {
   packageId: string
   date: string
@@ -213,8 +221,8 @@ export interface ReservationInput {
   contactPhone: string
   notes?: string
   paymentType: PaymentType
-  /** Descripción del medio de pago simulado, p.ej. "Tarjeta •••• 4242". */
-  method: string
+  /** Tarjeta que cobra la pasarela del servidor. No se guarda en el navegador. */
+  card: CardInput
 }
 
 /** Cupo disponible para un paquete en una fecha concreta. */
@@ -225,7 +233,11 @@ export async function availableQuota(packageId: string, date: string): Promise<n
   return availability.disponible
 }
 
-/** El total y el cargo los calcula el servidor con el precio vigente del paquete. */
+/**
+ * El servidor calcula el total y el cargo con el precio vigente del paquete, cobra en
+ * su pasarela de pagos y crea la reserva. Un cobro rechazado llega como error con el
+ * motivo de la pasarela.
+ */
 export async function createReservationWithPayment(input: ReservationInput): Promise<Reservation> {
   const reservation = toReservation(
     await api.post<ApiReserva>('/reservas', {
@@ -236,7 +248,12 @@ export async function createReservationWithPayment(input: ReservationInput): Pro
       telefonoContacto: input.contactPhone,
       notas: input.notes,
       tipoPago: input.paymentType,
-      metodo: input.method,
+      tarjeta: {
+        numero: input.card.number,
+        titular: input.card.holder,
+        vencimiento: input.card.expiry,
+        cvc: input.card.cvc,
+      },
     }),
   )
   await refreshQueries()

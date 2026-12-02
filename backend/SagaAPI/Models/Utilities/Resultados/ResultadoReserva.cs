@@ -17,6 +17,9 @@ public enum ResultadoReserva
 
     /// <summary>Se pidió abono anticipado y la comunidad solo acepta pago completo.</summary>
     ModalidadNoPermitida,
+
+    /// <summary>La pasarela de pagos rechazó el cobro; la reserva no se creó.</summary>
+    PagoRechazado,
 }
 
 

@@ -7,6 +7,7 @@ using Microsoft.OpenApi;
 using Npgsql;
 using SagaAPI.Libraries.Autenticacion;
 using SagaAPI.Libraries.BasesDeDatos;
+using SagaAPI.Libraries.Pagos;
 
 namespace SagaAPI
 {
@@ -93,6 +94,11 @@ namespace SagaAPI
                         ?? throw new InvalidOperationException("DATABASE_URL no está configurado.");
 
                     builder.Services.AddSingleton(NpgsqlDataSource.Create(cadenaConexion));
+
+                    // Pasarela de pagos simulada, con el reloj del sistema para decidir
+                    // si una tarjeta está vencida.
+                    builder.Services.AddSingleton(TimeProvider.System);
+                    builder.Services.AddSingleton<PasarelaSimulada>();
 
                     builder.Services.AddSingleton<Migrador>();
                     builder.Services.AddSingleton<BaseDatosAuth>();

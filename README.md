@@ -150,6 +150,10 @@ La contraseña de todas las cuentas de demostración es **`demo1234`**.
 
 La pantalla de inicio de sesión contiene opciones para completar automáticamente las credenciales de cada cuenta.
 
+### Pago simulado
+
+La API incluye una pasarela de pagos simulada: no se realiza ningún cargo real y el número de la tarjeta no se guarda. Se aprueba cualquier tarjeta con formato válido y vencimiento vigente, por ejemplo `4242 4242 4242 4242`, `12/28` y `123`. Para provocar un rechazo, utiliza la tarjeta `4000 0000 0000 0002` (fondos insuficientes) o una fecha de vencimiento pasada.
+
 ---
 
 ## Recorrido de aceptación

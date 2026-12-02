@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { CheckCircle2, CreditCard, Loader2, Lock, ShieldCheck } from 'lucide-react'
+import { CreditCard, Loader2, Lock, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Page } from '../../components/ui/Page'
 import { Field, Input } from '../../components/ui/Field'
@@ -14,7 +13,10 @@ import { cn } from '../../lib/cn'
 import type { ReservationDraft } from '../reservations/checkout'
 import type { PaymentType } from '../../types'
 
-type Phase = 'form' | 'processing' | 'done'
+type Phase = 'form' | 'processing'
+
+// Mes entre 01 y 12 y dos dígitos de año
+const EXPIRY = /^(0[1-9]|1[0-2])\/\d{2}$/
 
 export function PaymentPage() {
   const location = useLocation()
@@ -48,7 +50,10 @@ export function PaymentPage() {
   const canDeposit = community.paymentPolicy === 'anticipado'
 
   const validCard =
-    card.number.replace(/\s/g, '').length >= 12 && card.name.length > 1 && card.exp.length >= 4 && card.cvc.length >= 3
+    card.number.replace(/\s/g, '').length >= 12 &&
+    card.name.trim().length > 1 &&
+    EXPIRY.test(card.exp) &&
+    card.cvc.length >= 3
 
   const pay = async () => {
     if (!validCard) {
@@ -56,9 +61,8 @@ export function PaymentPage() {
       return
     }
     setPhase('processing')
-    const last4 = card.number.replace(/\s/g, '').slice(-4)
     try {
-      await new Promise((r) => setTimeout(r, 1600))
+      // La espera es la del servidor: cobra en su pasarela y crea la reserva
       const reservation = await createReservationWithPayment({
         packageId: pkg.id,
         date: draft.date,
@@ -67,10 +71,13 @@ export function PaymentPage() {
         contactPhone: draft.contactPhone,
         notes: draft.notes,
         paymentType,
-        method: `Tarjeta •••• ${last4 || '0000'}`,
+        card: {
+          number: card.number.replace(/\s/g, ''),
+          holder: card.name.trim(),
+          expiry: card.exp,
+          cvc: card.cvc,
+        },
       })
-      setPhase('done')
-      await new Promise((r) => setTimeout(r, 900))
       navigate(`/reserva/${reservation.id}/confirmacion`, { replace: true })
     } catch (e) {
       toast.error((e as Error).message)
@@ -78,23 +85,13 @@ export function PaymentPage() {
     }
   }
 
-  if (phase !== 'form') {
+  if (phase === 'processing') {
     return (
       <Page>
         <div className="mx-auto flex max-w-md flex-col items-center justify-center py-24 text-center">
-          {phase === 'processing' ? (
-            <>
-              <Loader2 className="size-12 animate-spin text-clay-500" />
-              <h2 className="mt-6 text-2xl">Procesando pago…</h2>
-              <p className="mt-1 text-ink-600">Estamos confirmando tu reserva de forma segura.</p>
-            </>
-          ) : (
-            <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
-              <CheckCircle2 className="size-14 text-jungle-500" />
-              <h2 className="mt-6 text-2xl">¡Pago confirmado!</h2>
-              <p className="mt-1 text-ink-600">Preparando tu confirmación…</p>
-            </motion.div>
-          )}
+          <Loader2 className="size-12 animate-spin text-clay-500" />
+          <h2 className="mt-6 text-2xl">Procesando pago…</h2>
+          <p className="mt-1 text-ink-600">Estamos confirmando tu reserva de forma segura.</p>
         </div>
       </Page>
     )
@@ -155,6 +152,7 @@ export function PaymentPage() {
               <Field label="Nombre en la tarjeta">
                 <Input
                   placeholder="Como aparece en la tarjeta"
+                  maxLength={80}
                   value={card.name}
                   onChange={(e) => setCard((c) => ({ ...c, name: e.target.value }))}
                 />
@@ -185,7 +183,7 @@ export function PaymentPage() {
                 </Field>
               </div>
               <p className="flex items-center gap-1.5 text-xs text-ink-400">
-                <Lock className="size-3.5" /> Entorno de demostración. Usa cualquier número.
+                <Lock className="size-3.5" /> Entorno de demostración. No se guarda el número de la tarjeta.
               </p>
             </div>
           </section>

@@ -52,7 +52,7 @@ La fiabilidad no tiene un RNF en el documento, pero es uno de los tipos que admi
 
 **Rendimiento**
 
-- La pantalla de pago añade esperas fijas en el navegador: 1,6 s antes de llamar a la API y 0,9 s después (`frontend/src/features/payments/PaymentPage.tsx`). De los 5 s de RNF-02, 2,5 s no dependen del backend.
+- La pantalla de pago no añade esperas: el tiempo entre pulsar "Pagar" y la confirmación es el de `POST /reservas`, que cobra en la pasarela simulada y crea la reserva. La pasarela responde dentro del proceso de la API, sin latencia de red ni demora artificial.
 - Los listados no tienen paginación ni caché en el servidor, y NGINX no comprime las respuestas.
 - Cada petición autenticada hace una consulta extra a `usuarios`. El login y el registro calculan bcrypt dentro de PostgreSQL y son, a propósito, las rutas más lentas.
 - El frontend consulta por sondeo: notificaciones cada 15 s y mensajes de una reserva abierta cada 5 s.
@@ -64,6 +64,7 @@ La fiabilidad no tiene un RNF en el documento, pero es uno de los tipos que admi
 
 - JWT propio (HS256) con vigencia de 168 horas por defecto (`JWT_HORAS_VIGENCIA`). No hay cierre de sesión en el servidor ni renovación: el token vale hasta que expira. El navegador lo guarda en `localStorage`.
 - El rol se lee de la base en cada petición, no del token. La identidad de quien actúa nunca viaja en el cuerpo y los montos se calculan en el servidor.
+- De la tarjeta solo se guardan la marca y los cuatro últimos dígitos. El número, el titular, el vencimiento y el CVC viajan en `POST /reservas` hasta la pasarela y no se guardan ni se escriben en el registro.
 - Todas las consultas SQL usan parámetros. Un error 500 responde sin detalles internos.
 - **No existen:** límite de intentos de login, límite de peticiones, bloqueo de cuenta, cabeceras de seguridad en NGINX ni reglas de complejidad de contraseña (solo 6 a 72 caracteres).
 - En desarrollo todo viaja por HTTP. TLS solo existe en `compose.prod.yaml`, que no se ha ejecutado.
@@ -83,7 +84,7 @@ La fiabilidad no tiene un RNF en el documento, pero es uno de los tipos que admi
 
 - El documento describe el backend como planificado (sección 1.1). Está implementado.
 - El documento describe la reserva en tres pasos: pendiente de aprobación, aprobada pendiente de pago y confirmada (RF-04, RF-14). Aquí `POST /reservas` crea la reserva y el pago en un solo paso y la deja `confirmada`. No existe la aprobación de reservas por el administrador.
-- La pasarela de pago es simulada y siempre aprueba: no existe el flujo de pago rechazado.
+- La pasarela de pago es simulada y vive en el backend (`backend/SagaAPI/Libraries/Pagos/PasarelaSimulada.cs`). Aprueba toda tarjeta con formato válido y rechaza con 402 la tarjeta vencida y la tarjeta de prueba `4000 0000 0000 0002` (fondos insuficientes). Un pago rechazado no crea la reserva: no existe el estado "pendiente de pago" del documento, y solo se ofrece tarjeta, no Yappy ni Nequi.
 - El rechazo de una afiliación o de una actividad no guarda un motivo. La cancelación de una reserva sí.
 
 ### Estado de las pruebas
@@ -267,7 +268,7 @@ Inspirada en la cosmovisión de los pueblos originarios latinoamericanos: **tier
 ### 5.7 Pagos
 
 - Selección de **modalidad de pago** permitida por la comunidad: _pago completo_ o _abono anticipado_ (% configurable por el admin).
-- Simulación de pago digital (formulario de tarjeta simulado, sin integración real). Mostrar estados: procesando → confirmado.
+- Simulación de pago digital (formulario de tarjeta, sin integración real): el cobro lo decide la pasarela simulada del backend. Mostrar estados: procesando → confirmado.
 - Registro de la transacción en la base de datos con `id`, `monto`, `método`, `estado`, `fecha`, `reservaId`.
 - Pantalla de **confirmación de reserva**.
 
@@ -318,7 +319,7 @@ packages: id, communityId, title, description, activityIds[], dates[],
           price, quota, photos[], createdAt
 reservations: id, touristId, packageId, communityId, date, partySize,
               status, totalAmount, createdAt
-payments: id, reservationId, amount, method, status, type, createdAt
+payments: id, reservationId, amount, currency, method, status, type, transactionId, authorizationCode, cardBrand, last4, createdAt
 refunds: id, paymentId, reservationId, amount, status, reason, createdAt
 messages: id, reservationId, senderId, body, createdAt
 notifications: id, userId, type, title, body, read, payload, createdAt

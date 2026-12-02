@@ -126,13 +126,21 @@ export interface Reservation {
   cancellationReason?: string
 }
 
+export type CardBrand = 'visa' | 'mastercard' | 'amex' | 'otra'
+
+/** Pago de una reserva, con los datos que devolvió la pasarela al aprobarlo. */
 export interface Payment {
   id: string
   reservationId: string
   amount: number
+  currency: string // código ISO 4217, p.ej. "USD"
   method: string // p.ej. "Tarjeta •••• 4242"
   status: PaymentStatus
   type: PaymentType
+  transactionId: string // referencia de la transacción en la pasarela
+  authorizationCode: string
+  cardBrand: CardBrand
+  last4: string
   createdAt: string
 }
 

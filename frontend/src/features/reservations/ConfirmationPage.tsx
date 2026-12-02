@@ -83,6 +83,7 @@ export function ConfirmationPage() {
                     </div>
                   )}
                   <p className="pt-1 text-xs text-ink-400">Método: {payment.method}</p>
+                  <p className="break-all text-xs text-ink-400">Referencia: {payment.transactionId}</p>
                 </>
               )}
             </div>

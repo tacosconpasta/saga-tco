@@ -205,10 +205,14 @@ FROM (VALUES
 
 
 -- Abonos anticipados: 40 % de 190 y 50 % de 540, según la política de cada comunidad.
-INSERT INTO pagos (id, reserva_id, monto, metodo, estado, tipo, created_at)
-SELECT pg_temp.sid(p.alias), pg_temp.sid(p.reserva), p.monto, p.metodo, 'completado', 'anticipado',
-       pg_temp.hace(p.dias)
+-- La referencia de la transacción sale del alias, como los demás identificadores.
+INSERT INTO pagos
+    (id, reserva_id, monto, metodo, estado, tipo, created_at,
+     transaccion_id, codigo_autorizacion, marca_tarjeta, ultimos_4)
+SELECT pg_temp.sid(p.alias), pg_temp.sid(p.reserva), p.monto, 'Tarjeta •••• ' || p.ultimos_4,
+       'completado', 'anticipado', pg_temp.hace(p.dias),
+       'txn_' || replace(pg_temp.sid(p.alias)::text, '-', ''), p.autorizacion, p.marca, p.ultimos_4
 FROM (VALUES
-    ('pay-1', 'r-1', 76,  'Tarjeta •••• 4242', 5),
-    ('pay-2', 'r-2', 270, 'Tarjeta •••• 1881', 3)
-) AS p (alias, reserva, monto, metodo, dias);
+    ('pay-1', 'r-1', 76,  'visa', '4242', '418305', 5),
+    ('pay-2', 'r-2', 270, 'visa', '1881', '902761', 3)
+) AS p (alias, reserva, monto, marca, ultimos_4, autorizacion, dias);

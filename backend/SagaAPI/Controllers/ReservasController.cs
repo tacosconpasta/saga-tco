@@ -88,12 +88,15 @@ public class ReservasController(BaseDatosAuth dbAuth, BaseDatosReservas db) : Co
 
 
     // POST /reservas
-    // Crea la reserva confirmada con su pago simulado. El total y el cargo los calcula
-    // el servidor. Sin cupo suficiente responde 409 con los cupos que quedan.
+    // Cobra en la pasarela de pagos y crea la reserva confirmada con su pago. El total
+    // y el cargo los calcula el servidor. Sin cupo suficiente responde 409 con los
+    // cupos que quedan; si la pasarela rechaza el cobro responde 402 con el motivo y
+    // no crea nada.
     [HttpPost]
     [ProducesResponseType(typeof(Reserva), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status402PaymentRequired)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -102,7 +105,7 @@ public class ReservasController(BaseDatosAuth dbAuth, BaseDatosReservas db) : Co
         var (usuario, error) = await RequiereRol(Rol.Turista);
         if (error is not null) return error;
 
-        var (estado, reserva, disponible) = await db.CrearAsync(usuario!, request);
+        var (estado, reserva, disponible, motivoRechazo) = await db.CrearAsync(usuario!, request);
 
         return estado switch
         {
@@ -113,6 +116,8 @@ public class ReservasController(BaseDatosAuth dbAuth, BaseDatosReservas db) : Co
             ResultadoReserva.SinCupo              => Conflict(disponible > 0
                 ? $"No hay cupo suficiente en esa fecha. Quedan {disponible} cupos."
                 : "No hay cupos disponibles en esa fecha."),
+            ResultadoReserva.PagoRechazado        => StatusCode(StatusCodes.Status402PaymentRequired,
+                $"El pago fue rechazado: {motivoRechazo}"),
             _                                     => Problem("No se pudo crear la reserva."),
         };
     }
