@@ -4,6 +4,9 @@ SAGA TCO API — ASP.NET Core server and PostgreSQL schema behind the SAGA TCO w
 (React + Vite, in `frontend/`). The frontend holds no data of its own: every
 read and write goes through this API.
 
+Testing context (non-functional requirements, facts that condition a test, pending test
+cases) lives in section 0 of the root `CLAUDE.md`.
+
 Structure and conventions follow the group's other ASP.NET backend (LikidationAPI).
 The differences are listed under "Differences from LikidationAPI".
 

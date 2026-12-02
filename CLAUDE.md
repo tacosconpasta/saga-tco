@@ -4,6 +4,106 @@
 
 ---
 
+## 0. Contexto inmediato: backend y pruebas no funcionales
+
+> Leer antes que el resto. Las secciones 1 a 9 son la especificación original del prototipo. Esta resume el estado real del sistema para quien diseñe, ejecute o redacte pruebas sobre él.
+
+**Qué es este repositorio.** El sistema bajo prueba del documento _E3: Proyecto Final_ (Ingeniería de Software Aplicada III), que es un plan de pruebas. El documento no está en el repositorio y llama al sistema **SAGA TCI**; aquí se llama SAGA TCO. Es el mismo sistema.
+
+**Qué falta redactar.** Las secciones 4.4 a 4.6 del documento, _Pruebas No Funcionales Automatizadas_: tres casos de prueba (`CP_NF_01` a `CP_NF_03`). De cada uno se indica el tipo de prueba (seguridad, portabilidad, fiabilidad o rendimiento), el aspecto o métrica que mide y el software con que se ejecuta. **Los casos y las herramientas no están decididos.** Cuando se decidan, se anotan en la tabla "Estado de las pruebas" de esta sección.
+
+### El backend
+
+| Contenedor | Qué es                                                                             | Dirección en desarrollo                         |
+| ---------- | ---------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `saga-web` | NGINX. Sirve el frontend compilado y reenvía `/api/*` a la API quitando el prefijo | `http://localhost:8080`                         |
+| `saga-api` | API REST en ASP.NET Core (.NET 10, C#) con Npgsql, sin ORM                         | `http://localhost:5054` (Swagger en `/swagger`) |
+| `saga-db`  | PostgreSQL 17 con un volumen local                                                 | `localhost:5433`                                |
+
+Una misma ruta se alcanza por dos caminos: `http://localhost:8080/api/paquetes` (como el navegador, a través de NGINX) y `http://localhost:5054/paquetes` (directo a la API, solo en desarrollo). Toda medición debe decir cuál usó.
+
+Rutas, tablas, variables de entorno y despliegue: `backend/CLAUDE.md`.
+
+### Arrancar, autenticarse y volver al estado inicial
+
+```bash
+cp .env.example .env.dev                         # una sola vez
+docker compose up -d --build                     # levanta los tres contenedores
+curl http://localhost:8080/api/health            # 200 "Healthy" cuando la API atiende
+docker compose down -v && docker compose up -d   # borra los datos y vuelve a sembrarlos
+```
+
+- **Datos sembrados:** 3 comunidades, 10 usuarios, 14 actividades, 5 paquetes y 2 reservas. Son idénticos en cada instalación, incluidos los `uuid`. Las fechas de los paquetes son fijas: del 7 de diciembre de 2026 al 4 de enero de 2027.
+- **Cuentas**, todas con la contraseña `demo1234`: `admin@saga.com`, `proveedor@saga.com` (afiliado), `sofia@saga.com` (proveedor con la afiliación pendiente) y `turista@saga.com`.
+- **Token:** `POST /auth/login` con `{"email": "...", "password": "..."}` responde `accessToken`, que se envía como `Authorization: Bearer <token>`.
+
+### Requisitos no funcionales del documento
+
+| RNF                 | Criterio del documento                                                                                                                                                                                              | Qué interviene del backend                                                                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RNF-01 Usabilidad   | Formularios que marcan los campos obligatorios y muestran el error junto al campo. Se verifica con recorridos de usuarios.                                                                                          | Solo los mensajes: la validación responde 400 con `errors` por campo y una regla de negocio responde texto en español.                                           |
+| RNF-02 Rendimiento  | Explorar Comunidades y Explorar Experiencias cargan en menos de 3 s. El mensaje de reserva confirmada aparece en menos de 5 s tras confirmar el pago. Conexión móvil de velocidad moderada, promedio de 5 corridas. | `/explorar/comunidades` pide `GET /comunidades` y `GET /paquetes`. `/explorar` pide además `GET /actividades`. Confirmar el pago es un `POST /reservas`.         |
+| RNF-03 Portabilidad | Sin desbordes ni elementos superpuestos en Chrome y Safari móviles.                                                                                                                                                 | Nada: es del frontend.                                                                                                                                           |
+| RNF-04 Seguridad    | Cada interfaz solo para su perfil. Un proveedor no afiliado no crea actividades.                                                                                                                                    | 401 sin token o con token inválido, 403 con el rol equivocado, 404 ante un registro ajeno, 409 en `POST /actividades` sin afiliación aprobada (`sofia@saga.com`). |
+
+La fiabilidad no tiene un RNF en el documento, pero es uno de los tipos que admite la sección 4.4.
+
+### Hechos que condicionan una prueba
+
+**Rendimiento**
+
+- La pantalla de pago añade esperas fijas en el navegador: 1,6 s antes de llamar a la API y 0,9 s después (`frontend/src/features/payments/PaymentPage.tsx`). De los 5 s de RNF-02, 2,5 s no dependen del backend.
+- Los listados no tienen paginación ni caché en el servidor, y NGINX no comprime las respuestas.
+- Cada petición autenticada hace una consulta extra a `usuarios`. El login y el registro calculan bcrypt dentro de PostgreSQL y son, a propósito, las rutas más lentas.
+- El frontend consulta por sondeo: notificaciones cada 15 s y mensajes de una reserva abierta cada 5 s.
+- Los archivos estáticos con hash se sirven con caché de un año: la primera carga y las siguientes miden cosas distintas.
+- `localhost` no es una "conexión móvil de velocidad moderada": la limitación de red la pone la herramienta.
+- El volumen de datos es el del sembrado. No existe un generador de datos de carga.
+
+**Seguridad**
+
+- JWT propio (HS256) con vigencia de 168 horas por defecto (`JWT_HORAS_VIGENCIA`). No hay cierre de sesión en el servidor ni renovación: el token vale hasta que expira. El navegador lo guarda en `localStorage`.
+- El rol se lee de la base en cada petición, no del token. La identidad de quien actúa nunca viaja en el cuerpo y los montos se calculan en el servidor.
+- Todas las consultas SQL usan parámetros. Un error 500 responde sin detalles internos.
+- **No existen:** límite de intentos de login, límite de peticiones, bloqueo de cuenta, cabeceras de seguridad en NGINX ni reglas de complejidad de contraseña (solo 6 a 72 caracteres).
+- En desarrollo todo viaja por HTTP. TLS solo existe en `compose.prod.yaml`, que no se ha ejecutado.
+
+**Fiabilidad**
+
+- Los tres contenedores tienen `restart: always`. La API espera a que la base esté sana y no arranca si una migración falla.
+- Las reservas simultáneas sobre un paquete se aplican una tras otra con un bloqueo de fila: el cupo nunca se sobrepasa y la que no cabe recibe 409. Una prueba de carga sobre `POST /reservas` agota el cupo, y a partir de ahí los 409 son el resultado correcto, no un fallo.
+- Los datos sobreviven a reinicios y a `docker compose down`. No hay respaldos, réplicas ni más de un contenedor por servicio.
+- El registro de cada servicio sale por `docker compose logs`. No hay métricas ni trazas.
+
+**Portabilidad**
+
+- Solo se necesita Docker: las imágenes son Linux (`aspnet:10.0`, `postgres:17-alpine`, `nginx:1.29-alpine`). Se ha ejecutado únicamente en Docker Desktop para macOS.
+
+### Diferencias entre el documento y lo implementado
+
+- El documento describe el backend como planificado (sección 1.1). Está implementado.
+- El documento describe la reserva en tres pasos: pendiente de aprobación, aprobada pendiente de pago y confirmada (RF-04, RF-14). Aquí `POST /reservas` crea la reserva y el pago en un solo paso y la deja `confirmada`. No existe la aprobación de reservas por el administrador.
+- La pasarela de pago es simulada y siempre aprueba: no existe el flujo de pago rechazado.
+- El rechazo de una afiliación o de una actividad no guarda un motivo. La cancelación de una reserva sí.
+
+### Estado de las pruebas
+
+El repositorio no tiene ninguna prueba automatizada ni configuración de herramientas de prueba: solo `npm run lint` en `frontend/`.
+
+El documento ya nombra herramientas para las pruebas funcionales y de cobertura (sección 1.8): Playwright para la interfaz y los tiempos de RNF-02, Postman para valores límite en los endpoints, xUnit para integración y SonarQube con Coverlet e Istanbul para cobertura. Para los tres casos no funcionales no hay nada elegido.
+
+| CP_ID      | RNF         | Tipo de prueba | Aspecto a medir | Software    | Scripts y comando | Estado    |
+| ---------- | ----------- | -------------- | --------------- | ----------- | ----------------- | --------- |
+| `CP_NF_01` | por definir | por definir    | por definir     | por definir | —                 | pendiente |
+| `CP_NF_02` | por definir | por definir    | por definir     | por definir | —                 | pendiente |
+| `CP_NF_03` | por definir | por definir    | por definir     | por definir | —                 | pendiente |
+
+Al implementar un caso, completar su fila con la ruta de sus scripts y el comando que lo ejecuta.
+
+**Formato de un caso en el documento.** Una tabla general (ID de CP, requisito, nombre, descripción, tester) y una tabla por escenario (`CP_01-E1`) con pasos, datos de entrada, resultados esperados, resultados reales, estatus y comentarios que citan la figura de evidencia. Redacción formal e impersonal; cada resultado real lleva su evidencia.
+
+---
+
 ## 1. Contexto del Producto
 
 SAGA TCO es una plataforma de **turismo comunitario indígena**. Conecta a turistas con comunidades originarias (aldeas, asentamientos, poblados indígenas) para que puedan reservar actividades culturales, experiencias y paquetes turísticos directamente con los aldeanos que los ofrecen.
