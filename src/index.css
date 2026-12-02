@@ -1,0 +1,143 @@
+@import 'tailwindcss';
+
+/* ============================================================
+   SAGA TCO — Sistema de diseño
+   Paleta inspirada en tierra, sol, selva y textiles ancestrales.
+   ============================================================ */
+
+@theme {
+  /* Terracota — color primario (tierra, fertilidad) */
+  --color-clay-50: #fbf3ee;
+  --color-clay-100: #f4e0d2;
+  --color-clay-200: #ecc9b1;
+  --color-clay-300: #e0a984;
+  --color-clay-400: #d28a5f;
+  --color-clay-500: #c2683e;
+  --color-clay-600: #a8542f;
+  --color-clay-700: #8b4423;
+  --color-clay-800: #66331b;
+  --color-clay-900: #4a2412;
+
+  /* Ocre / sol — acento (creatividad, vida) */
+  --color-sun-300: #f1c969;
+  --color-sun-400: #e8b43c;
+  --color-sun-500: #d29a28;
+  --color-sun-600: #b8861e;
+  --color-sun-700: #8a6411;
+
+  /* Verde selva — estados positivos */
+  --color-jungle-100: #d9e7dc;
+  --color-jungle-300: #6fa37c;
+  --color-jungle-500: #2f6b3e;
+  --color-jungle-600: #265834;
+  --color-jungle-700: #1e4528;
+
+  /* Neutros cálidos — cremas y huesos */
+  --color-bone-50: #faf7f2;
+  --color-bone-100: #f2ede3;
+  --color-bone-200: #e7ded0;
+  --color-bone-300: #d6c9b5;
+  --color-ink-400: #8a7868;
+  --color-ink-600: #5c4a3e;
+  --color-ink-900: #1f1611;
+
+  /* Instrument Sans en toda la app (UI y titulares). */
+  --font-serif: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+
+  --radius-card: 1rem;
+  --radius-input: 0.625rem;
+
+  --shadow-soft: 0 1px 2px rgba(74, 36, 18, 0.04), 0 8px 24px -12px rgba(74, 36, 18, 0.18);
+  --shadow-lift: 0 2px 4px rgba(74, 36, 18, 0.05), 0 18px 40px -16px rgba(74, 36, 18, 0.28);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-bone-50);
+    color: var(--color-ink-900);
+    font-family: var(--font-sans);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--color-ink-900);
+  }
+
+  ::selection {
+    background-color: var(--color-clay-200);
+    color: var(--color-clay-900);
+  }
+
+  /* Scrollbar cálido */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-bone-300) transparent;
+  }
+}
+
+@layer components {
+  .saga-card {
+    background-color: #fff;
+    border: 1px solid var(--color-bone-200);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-soft);
+  }
+
+  .saga-input {
+    width: 100%;
+    border: 1px solid var(--color-bone-300);
+    background-color: var(--color-bone-50);
+    border-radius: var(--radius-input);
+    padding: 0.625rem 0.875rem;
+    font-size: 0.9375rem;
+    color: var(--color-ink-900);
+    transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+  }
+  .saga-input::placeholder { color: var(--color-ink-400); }
+  .saga-input:focus {
+    outline: none;
+    background-color: #fff;
+    border-color: var(--color-clay-400);
+    box-shadow: 0 0 0 3px rgba(194, 104, 62, 0.15);
+  }
+
+  .saga-label {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--color-ink-600);
+    margin-bottom: 0.375rem;
+  }
+
+  /* Grano sutil para fondos cálidos */
+  .saga-grain {
+    background-image: radial-gradient(rgba(139, 68, 35, 0.025) 1px, transparent 1px);
+    background-size: 4px 4px;
+  }
+}
+
+@keyframes shimmer {
+  100% { transform: translateX(100%); }
+}
+.saga-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-bone-100);
+}
+.saga-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+  animation: shimmer 1.6s infinite;
+}
