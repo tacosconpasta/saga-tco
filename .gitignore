@@ -26,6 +26,14 @@ nginx/certs/
 .vs/
 *.user
 
+# Resultados de las pruebas
+pruebas-nf/playwright-report/
+pruebas-nf/resultados/
+pruebas-nf/evidencia/
+backend/SagaAPI.Tests/TestResults/
+backend/SagaAPI.Tests/informe-cobertura/
+StrykerOutput/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

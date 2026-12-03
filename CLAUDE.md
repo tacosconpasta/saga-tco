@@ -10,7 +10,7 @@
 
 **Qué es este repositorio.** El sistema bajo prueba del documento _E3: Proyecto Final_ (Ingeniería de Software Aplicada III), que es un plan de pruebas. El documento no está en el repositorio y llama al sistema **SAGA TCI**; aquí se llama SAGA TCO. Es el mismo sistema.
 
-**Qué falta redactar.** Las secciones 4.4 a 4.6 del documento, _Pruebas No Funcionales Automatizadas_: tres casos de prueba (`CP_NF_01` a `CP_NF_03`). De cada uno se indica el tipo de prueba (seguridad, portabilidad, fiabilidad o rendimiento), el aspecto o métrica que mide y el software con que se ejecuta. **Los casos y las herramientas no están decididos.** Cuando se decidan, se anotan en la tabla "Estado de las pruebas" de esta sección.
+**Qué falta redactar.** Las secciones 4.4 a 4.6 del documento, _Pruebas No Funcionales Automatizadas_: tres casos de prueba (`CP_NF_01` a `CP_NF_03`). Los casos, sus escenarios y sus herramientas están decididos e implementados: la tabla "Estado de las pruebas" de esta sección dice dónde está cada script y cómo se ejecuta.
 
 ### El backend
 
@@ -89,17 +89,29 @@ La fiabilidad no tiene un RNF en el documento, pero es uno de los tipos que admi
 
 ### Estado de las pruebas
 
-El repositorio no tiene ninguna prueba automatizada ni configuración de herramientas de prueba: solo `npm run lint` en `frontend/`.
+Las pruebas se agregan sin tocar la aplicación.
 
-El documento ya nombra herramientas para las pruebas funcionales y de cobertura (sección 1.8): Playwright para la interfaz y los tiempos de RNF-02, Postman para valores límite en los endpoints, xUnit para integración y SonarQube con Coverlet e Istanbul para cobertura. Para los tres casos no funcionales no hay nada elegido.
+**No funcionales: `pruebas-nf/` (Playwright).** Una vez: `npm install` y `npx playwright install chromium webkit`. Los comandos se ejecutan desde `pruebas-nf/`, con el sistema levantado y los datos recién sembrados (`docker compose down -v && docker compose up -d --build`): `CP_NF_01` crea 5 reservas en cada ejecución y agota el cupo si se repite sin volver a sembrar. El informe HTML queda en `playwright-report/` (`npm run informe`) y las capturas en `evidencia/`.
 
-| CP_ID      | RNF         | Tipo de prueba | Aspecto a medir | Software    | Scripts y comando | Estado    |
-| ---------- | ----------- | -------------- | --------------- | ----------- | ----------------- | --------- |
-| `CP_NF_01` | por definir | por definir    | por definir     | por definir | —                 | pendiente |
-| `CP_NF_02` | por definir | por definir    | por definir     | por definir | —                 | pendiente |
-| `CP_NF_03` | por definir | por definir    | por definir     | por definir | —                 | pendiente |
+| CP_ID      | RNF    | Tipo de prueba | Aspecto a medir                                                                                                                                                              | Software                              | Scripts y comando                                                | Estado       |
+| ---------- | ------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------- | ------------ |
+| `CP_NF_01` | RNF-02 | Rendimiento    | Tiempo de carga de Explorar Comunidades y Explorar Experiencias (menos de 3000 ms) y de la confirmación tras pagar (menos de 5000 ms). Promedio de 5 corridas, Pixel 7, red 4G | Playwright (Chromium, limitación CDP) | `pruebas-nf/tests/cp-nf-01-rendimiento.spec.ts` · `npm run rendimiento` | implementado |
+| `CP_NF_02` | RNF-04 | Seguridad      | Control de acceso: 401 sin token o con firma alterada, 403 con otro rol, 404 ante un registro ajeno, 409 al crear una actividad sin afiliación, y redirección de la interfaz    | Playwright (peticiones a la API y Chromium) | `pruebas-nf/tests/cp-nf-02-seguridad.spec.ts` · `npm run seguridad` | implementado |
+| `CP_NF_03` | RNF-03 | Portabilidad   | 7 vistas del Turista sin desborde horizontal ni control principal cubierto, en Pixel 7 y Galaxy S8 (Chromium) y en iPhone 14 y iPhone SE de 3.ª generación (WebKit)            | Playwright (Chromium y WebKit)        | `pruebas-nf/tests/cp-nf-03-portabilidad.spec.ts` · `npm run portabilidad` | implementado |
 
-Al implementar un caso, completar su fila con la ruta de sus scripts y el comando que lo ejecuta.
+`npm run todo` ejecuta los tres. Mide a través de NGINX (`http://localhost:8080`, o la dirección de `SAGA_URL`).
+
+**Unitarias, cobertura y mutación: `backend/SagaAPI.Tests/` (NUnit).** Prueban `PasarelaSimulada`, `EmisorTokens` y `NombresEnum`. Una vez: `dotnet tool restore` en `backend/`.
+
+| Prueba    | Software                              | Comando                                                                                                                                                                 | Resultado en                                  |
+| --------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Unitarias | NUnit                                 | En `backend/`: `dotnet test SagaAPI.Tests`                                                                                                                              | la consola                                    |
+| Cobertura | Coverlet (colector) y ReportGenerator | En `backend/`: `dotnet test SagaAPI.Tests --settings SagaAPI.Tests/cobertura.runsettings --collect:"XPlat Code Coverage" --results-directory SagaAPI.Tests/TestResults` y luego `dotnet reportgenerator "-reports:SagaAPI.Tests/TestResults/**/coverage.cobertura.xml" "-targetdir:SagaAPI.Tests/informe-cobertura" "-reporttypes:Html;TextSummary"` | `SagaAPI.Tests/informe-cobertura/`            |
+| Mutación  | Stryker.NET                           | En `backend/SagaAPI.Tests/`: `dotnet stryker --mutate "**/PasarelaSimulada.cs" --output StrykerOutput/pasarela` y `dotnet stryker --mutate "**/EmisorTokens.cs" --output StrykerOutput/tokens` | `StrykerOutput/<clase>/reports/mutation-report.html` |
+
+La cobertura solo cuenta esas tres clases (`cobertura.runsettings`). Cada ejecución de cobertura agrega una carpeta a `TestResults/`: borrarla antes de repetir, o ReportGenerator mezcla las corridas.
+
+El documento nombra además, para las pruebas funcionales (sección 1.8), Postman, xUnit y SonarQube con Istanbul. Nada de eso está en el repositorio.
 
 **Formato de un caso en el documento.** Una tabla general (ID de CP, requisito, nombre, descripción, tester) y una tabla por escenario (`CP_01-E1`) con pasos, datos de entrada, resultados esperados, resultados reales, estatus y comentarios que citan la figura de evidencia. Redacción formal e impersonal; cada resultado real lleva su evidencia.
 

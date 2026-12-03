@@ -1,0 +1,16 @@
+{
+  "name": "saga-pruebas-nf",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "rendimiento": "playwright test cp-nf-01",
+    "seguridad": "playwright test cp-nf-02",
+    "portabilidad": "playwright test cp-nf-03",
+    "todo": "playwright test",
+    "informe": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11"
+  }
+}
